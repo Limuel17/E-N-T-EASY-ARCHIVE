@@ -5,6 +5,7 @@ import {
   useMemo,
   useState,
 } from "react";
+
 import axios from "axios";
 
 import {
@@ -17,6 +18,7 @@ import {
 } from "react-icons/md";
 
 import useAlert from "../../context/useAlert.jsx";
+
 import ModalCustomerItem from "../Customers/CustomerItem/ModalCustomerItem.jsx";
 import ModalCustomerItemView from "../Customers/CustomerItem/ModalCustomerItemView.jsx";
 
@@ -161,6 +163,40 @@ const ProductList = () => {
   const { showAlert } = useAlert();
 
   // ==========================================================
+  // CURRENT USER
+  // ==========================================================
+
+  const currentUser = useMemo(() => {
+    try {
+      return JSON.parse(
+        localStorage.getItem("user") || "null"
+      );
+    } catch (error) {
+      console.error("FAILED TO READ USER:", error);
+      return null;
+    }
+  }, []);
+
+  const isAdmin =
+    String(currentUser?.role || "").toLowerCase() === "admin";
+
+  const productPermissions =
+    currentUser?.permissions?.product || {};
+
+  // ==========================================================
+  // PRODUCT PERMISSIONS
+  // ==========================================================
+
+  const canViewProduct =
+    isAdmin || productPermissions.view === true;
+
+  const canAddProduct =
+    isAdmin || productPermissions.add === true;
+
+  const canEditProduct =
+    isAdmin || productPermissions.edit === true;
+
+  // ==========================================================
   // STATE
   // ==========================================================
 
@@ -171,15 +207,15 @@ const ProductList = () => {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [loadingCustomers, setLoadingCustomers] =
-    useState(false);
+
+  const [loadingCustomers, setLoadingCustomers] = useState(false);
 
   const [viewingItem, setViewingItem] = useState(null);
   const [editingItem, setEditingItem] = useState(null);
 
   const [showAddModal, setShowAddModal] = useState(false);
-  const [selectedCustomerId, setSelectedCustomerId] =
-    useState("");
+
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
 
   // ==========================================================
   // LOAD CUSTOMERS
@@ -204,131 +240,124 @@ const ProductList = () => {
   // LOAD PRODUCTS
   // ==========================================================
 
-  const loadProducts = useCallback(
-    async (showRefresh = false) => {
+  const loadProducts = useCallback(async () => {
+    if (!canViewProduct) {
+      return;
+    }
+
+    try {
       const token = localStorage.getItem("token");
 
       if (!token) {
-        setLoading(false);
-        setRefreshing(false);
-
-        showAlert(
-          "error",
-          "Authentication Error",
-          "Authentication token not found."
-        );
-
-        return;
+        throw new Error("Authentication token not found.");
       }
 
-      if (showRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
+      // LOAD CUSTOMERS
 
-      try {
-        // ------------------------------------------------------
-        // LOAD CUSTOMERS
-        // ------------------------------------------------------
+      const customerData = await loadCustomers();
 
-        const customerData = await loadCustomers();
+      setCustomers(customerData);
 
-        setCustomers(customerData);
+      // LOAD ITEMS FOR ALL CUSTOMERS
 
-        // ------------------------------------------------------
-        // LOAD ITEMS FOR ALL CUSTOMERS
-        // ------------------------------------------------------
+      const customerResults = await Promise.all(
+        customerData.map(async (customer) => {
+          const customerId = getId(customer);
 
-        const customerResults = await Promise.all(
-          customerData.map(async (customer) => {
-            const customerId = getId(customer);
+          if (!customerId) {
+            return [];
+          }
 
-            if (!customerId) {
-              return [];
-            }
+          try {
+            const response = await axios.get(
+              `${CUSTOMER_ITEMS_URL}/customer/${customerId}`,
+              getAuthConfig()
+            );
 
-            try {
-              const response = await axios.get(
-                `${CUSTOMER_ITEMS_URL}/customer/${customerId}`,
-                getAuthConfig()
-              );
+            const items = getCustomerItemData(response);
 
-              const items = getCustomerItemData(response);
+            return items.map((item) => ({
+              ...item,
+              customer: {
+                ...(item?.customer &&
+                typeof item.customer === "object"
+                  ? item.customer
+                  : {}),
+                _id: customerId,
+                code: customer?.code || "",
+                name: customer?.name || "",
+                address: customer?.address || "",
+              },
+            }));
+          } catch (error) {
+            console.error(
+              `FAILED TO LOAD ITEMS FOR CUSTOMER ${customerId}:`,
+              error.response?.data || error.message
+            );
 
-              return items.map((item) => ({
-                ...item,
-                customer: {
-                  ...(item?.customer &&
-                  typeof item.customer === "object"
-                    ? item.customer
-                    : {}),
-                  _id: customerId,
-                  code: customer?.code || "",
-                  name: customer?.name || "",
-                  address: customer?.address || "",
-                },
-              }));
-            } catch (error) {
-              console.error(
-                `FAILED TO LOAD ITEMS FOR CUSTOMER ${customerId}:`,
-                error.response?.data || error.message
-              );
+            return [];
+          }
+        })
+      );
 
-              return [];
-            }
-          })
-        );
+      // COMBINE AND SORT
 
-        // ------------------------------------------------------
-        // COMBINE + SORT
-        // ------------------------------------------------------
+      const allProducts = customerResults.flat();
 
-        const allProducts = customerResults.flat();
+      setProducts(sortByName(allProducts));
+    } catch (error) {
+      console.error(
+        "FAILED TO LOAD PRODUCT LIST:",
+        error.response?.data || error.message
+      );
 
-        setProducts(sortByName(allProducts));
-      } catch (error) {
-        console.error(
-          "FAILED TO LOAD PRODUCT LIST:",
-          error.response?.data || error.message
-        );
+      setProducts([]);
 
-        setProducts([]);
+      showAlert(
+        "error",
+        "Load Failed",
+        error.response?.data?.message ||
+          error.message ||
+          "Failed to load product list."
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [
+    canViewProduct,
+    loadCustomers,
+    showAlert,
+  ]);
 
-        showAlert(
-          "error",
-          "Load Failed",
-          error.response?.data?.message ||
-            error.message ||
-            "Failed to load product list."
-        );
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [loadCustomers, showAlert]
-  );
+  // ==========================================================
+  // REFRESH HANDLER
+  // ==========================================================
+
+  const handleRefresh = useCallback(() => {
+    if (!canViewProduct) {
+      return;
+    }
+
+    setRefreshing(true);
+
+    void loadProducts();
+  }, [
+    canViewProduct,
+    loadProducts,
+  ]);
 
   // ==========================================================
   // INITIAL LOAD
   // ==========================================================
 
   useEffect(() => {
-    let cancelled = false;
-
-    const initialize = async () => {
-      if (cancelled) {
-        return;
-      }
-
-      await loadProducts();
-    };
-
-    void initialize();
+    const timer = window.setTimeout(() => {
+      void loadProducts();
+    }, 0);
 
     return () => {
-      cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [loadProducts]);
 
@@ -337,10 +366,6 @@ const ProductList = () => {
   // ==========================================================
 
   useEffect(() => {
-    const handleRefresh = () => {
-      void loadProducts(true);
-    };
-
     window.addEventListener(
       "customer-item-saved",
       handleRefresh
@@ -352,7 +377,7 @@ const ProductList = () => {
         handleRefresh
       );
     };
-  }, [loadProducts]);
+  }, [handleRefresh]);
 
   // ==========================================================
   // SEARCH
@@ -373,31 +398,19 @@ const ProductList = () => {
       const searchableValues = [
         customer.name,
         customer.code,
-
         item?.name,
         item?.description,
         item?.code,
-
         item?.productType,
         item?.printingType,
         item?.jointType,
         item?.uom,
-
         item?.widthMM,
         item?.lengthMM,
         item?.heightMM,
-
-        `${item?.widthMM ?? ""} ${
-          item?.lengthMM ?? ""
-        } ${item?.heightMM ?? ""}`,
-
-        `${item?.widthMM ?? ""} × ${
-          item?.lengthMM ?? ""
-        } × ${item?.heightMM ?? ""}`,
-
-        `${item?.widthMM ?? ""} × ${
-          item?.lengthMM ?? ""
-        } × ${item?.heightMM ?? ""} mm`,
+        `${item?.widthMM ?? ""} ${item?.lengthMM ?? ""} ${item?.heightMM ?? ""}`,
+        `${item?.widthMM ?? ""} × ${item?.lengthMM ?? ""} × ${item?.heightMM ?? ""}`,
+        `${item?.widthMM ?? ""} × ${item?.lengthMM ?? ""} × ${item?.heightMM ?? ""} mm`,
       ];
 
       return searchableValues.some((value) =>
@@ -412,9 +425,16 @@ const ProductList = () => {
   // VIEW
   // ==========================================================
 
-  const handleView = useCallback((item) => {
-    setViewingItem(item);
-  }, []);
+  const handleView = useCallback(
+    (item) => {
+      if (!canViewProduct) {
+        return;
+      }
+
+      setViewingItem(item);
+    },
+    [canViewProduct]
+  );
 
   const handleCloseView = useCallback(() => {
     setViewingItem(null);
@@ -424,9 +444,25 @@ const ProductList = () => {
   // EDIT
   // ==========================================================
 
-  const handleEdit = useCallback((item) => {
-    setEditingItem(item);
-  }, []);
+  const handleEdit = useCallback(
+    (item) => {
+      if (!canEditProduct) {
+        showAlert(
+          "warning",
+          "Permission Denied",
+          "You do not have permission to edit products."
+        );
+
+        return;
+      }
+
+      setEditingItem(item);
+    },
+    [
+      canEditProduct,
+      showAlert,
+    ]
+  );
 
   const handleCloseEdit = useCallback(() => {
     setEditingItem(null);
@@ -437,22 +473,20 @@ const ProductList = () => {
   // ==========================================================
 
   const handleOpenAdd = useCallback(async () => {
+    if (!canAddProduct) {
+      showAlert(
+        "warning",
+        "Permission Denied",
+        "You do not have permission to add products."
+      );
+
+      return;
+    }
+
     setSelectedCustomerId("");
     setShowAddModal(true);
 
     if (customers.length > 0) {
-      return;
-    }
-
-    const token = localStorage.getItem("token");
-
-    if (!token) {
-      showAlert(
-        "error",
-        "Authentication Error",
-        "Authentication token not found."
-      );
-
       return;
     }
 
@@ -477,7 +511,12 @@ const ProductList = () => {
     } finally {
       setLoadingCustomers(false);
     }
-  }, [customers.length, loadCustomers, showAlert]);
+  }, [
+    canAddProduct,
+    customers.length,
+    loadCustomers,
+    showAlert,
+  ]);
 
   // ==========================================================
   // CLOSE ADD CUSTOMER SELECTION
@@ -493,6 +532,10 @@ const ProductList = () => {
   // ==========================================================
 
   const handleContinueAdd = useCallback(() => {
+    if (!canAddProduct) {
+      return;
+    }
+
     if (!selectedCustomerId) {
       showAlert(
         "warning",
@@ -504,7 +547,11 @@ const ProductList = () => {
     }
 
     setShowAddModal(false);
-  }, [selectedCustomerId, showAlert]);
+  }, [
+    canAddProduct,
+    selectedCustomerId,
+    showAlert,
+  ]);
 
   // ==========================================================
   // ADD ITEM SAVED
@@ -513,7 +560,9 @@ const ProductList = () => {
   const handleAddSaved = useCallback(() => {
     setShowAddModal(false);
     setSelectedCustomerId("");
-  }, []);
+
+    handleRefresh();
+  }, [handleRefresh]);
 
   // ==========================================================
   // EDIT ITEM SAVED
@@ -521,7 +570,9 @@ const ProductList = () => {
 
   const handleEditSaved = useCallback(() => {
     setEditingItem(null);
-  }, []);
+
+    handleRefresh();
+  }, [handleRefresh]);
 
   // ==========================================================
   // SELECTED EDIT CUSTOMER
@@ -542,372 +593,316 @@ const ProductList = () => {
 
   return (
     <>
-      {/* ======================================================
-          PRODUCT LIST
-      ====================================================== */}
+      {!canViewProduct ? (
+        <section className="rounded-2xl border border-gray-200 bg-white p-10 text-center shadow-sm">
+          <MdInventory2 className="mx-auto mb-3 text-5xl text-gray-300" />
 
-      <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-        {/* ====================================================
-            HEADER
-        ==================================================== */}
+          <h2 className="text-lg font-bold text-gray-800">
+            Access Restricted
+          </h2>
 
-        <div className="border-b border-gray-200 px-5 py-4">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            {/* TITLE */}
+          <p className="mt-2 text-sm text-gray-500">
+            You do not have permission to view products.
+            Please contact your administrator.
+          </p>
+        </section>
+      ) : (
+        <>
+          {/* PRODUCT LIST */}
 
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                <MdInventory2 className="text-2xl" />
-              </div>
+          <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
 
-              <div className="min-w-0">
-                <h1 className="text-lg font-bold text-gray-900">
-                  Product List
-                </h1>
+            {/* HEADER */}
 
-                <p className="text-xs text-gray-500">
-                  Customer products and item
-                  specifications
-                </p>
-              </div>
-            </div>
+            <div className="border-b border-gray-200 px-5 py-4">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
 
-            {/* ACTIONS */}
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                    <MdInventory2 className="text-2xl" />
+                  </div>
 
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <button
-                type="button"
-                onClick={() => void loadProducts(true)}
-                disabled={refreshing}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-600 transition hover:border-gray-300 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <MdRefresh
-                  className={`text-xl ${
-                    refreshing ? "animate-spin" : ""
-                  }`}
-                />
+                  <div className="min-w-0">
+                    <h1 className="text-lg font-bold text-gray-900">
+                      Product List
+                    </h1>
 
-                Refresh
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleOpenAdd()}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 hover:shadow-md active:scale-[0.98]"
-              >
-                <MdAdd className="text-xl" />
-
-                Add Item
-              </button>
-            </div>
-          </div>
-
-          {/* SEARCH */}
-
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative w-full sm:max-w-xl">
-              <MdSearch className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xl text-gray-400" />
-
-              <input
-                type="text"
-                value={search}
-                onChange={(event) =>
-                  setSearch(event.target.value)
-                }
-                placeholder="Search customer, product name, code, product type..."
-                className="w-full rounded-xl border border-gray-200 bg-gray-50 py-2.5 pl-10 pr-4 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-100"
-              />
-            </div>
-
-            <div className="text-xs text-gray-500">
-              Showing{" "}
-              <span className="font-semibold text-gray-700">
-                {filteredProducts.length}
-              </span>{" "}
-              of{" "}
-              <span className="font-semibold text-gray-700">
-                {products.length}
-              </span>{" "}
-              {products.length === 1
-                ? "product"
-                : "products"}
-            </div>
-          </div>
-        </div>
-
-        {/* ====================================================
-            TABLE
-        ==================================================== */}
-
-        <div className="w-full overflow-x-auto overscroll-x-contain">
-          <table className="min-w-337.5 w-full table-auto text-left text-sm">
-            <thead className="border-b border-gray-200 bg-gray-50">
-              <tr>
-                <TableHeader>#</TableHeader>
-
-                <TableHeader>
-                  Customer
-                </TableHeader>
-
-                <TableHeader>
-                  Product Name
-                </TableHeader>
-
-                <TableHeader>
-                  Description
-                </TableHeader>
-
-                <TableHeader>
-                  Code
-                </TableHeader>
-
-                <TableHeader>
-                  Product Type
-                </TableHeader>
-
-                <TableHeader>
-                  Dimension
-                </TableHeader>
-
-                <TableHeader>
-                  Print Type
-                </TableHeader>
-
-                <TableHeader align="right">
-                  Action
-                </TableHeader>
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-gray-100">
-              {/* LOADING */}
-
-              {loading ? (
-                <tr>
-                  <td
-                    colSpan={9}
-                    className="px-5 py-16 text-center"
-                  >
-                    <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-gray-200 border-t-emerald-600" />
-
-                    <p className="mt-3 text-sm text-gray-500">
-                      Loading products...
+                    <p className="text-xs text-gray-500">
+                      Customer products and item specifications
                     </p>
-                  </td>
-                </tr>
-              ) : filteredProducts.length > 0 ? (
-                filteredProducts.map(
-                  (item, index) => {
-                    const customer =
-                      getCustomerFromItem(
+                  </div>
+                </div>
+
+                {/* ACTIONS */}
+
+                <div className="flex flex-col gap-2 sm:flex-row">
+
+                  <button
+                    type="button"
+                    onClick={handleRefresh}
+                    disabled={refreshing}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-600 transition hover:border-gray-300 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <MdRefresh
+                      className={`text-xl ${
+                        refreshing ? "animate-spin" : ""
+                      }`}
+                    />
+
+                    Refresh
+                  </button>
+
+                  {canAddProduct && (
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenAdd()}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 hover:shadow-md active:scale-[0.98]"
+                    >
+                      <MdAdd className="text-xl" />
+                      Add Item
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* SEARCH */}
+
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+
+                <div className="relative w-full sm:max-w-xl">
+                  <MdSearch className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xl text-gray-400" />
+
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(event) =>
+                      setSearch(event.target.value)
+                    }
+                    placeholder="Search customer, product name, code, product type..."
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50 py-2.5 pl-10 pr-4 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+                  />
+                </div>
+
+                <div className="text-xs text-gray-500">
+                  Showing{" "}
+                  <span className="font-semibold text-gray-700">
+                    {filteredProducts.length}
+                  </span>{" "}
+                  of{" "}
+                  <span className="font-semibold text-gray-700">
+                    {products.length}
+                  </span>{" "}
+                  {products.length === 1 ? "product" : "products"}
+                </div>
+              </div>
+            </div>
+
+            {/* TABLE */}
+
+            <div className="w-full overflow-x-auto overscroll-x-contain">
+              <table className="min-w-337.5 w-full table-auto text-left text-sm">
+                <thead className="border-b border-gray-200 bg-gray-50">
+                  <tr>
+                    <TableHeader>#</TableHeader>
+                    <TableHeader>Customer</TableHeader>
+                    <TableHeader>Product Name</TableHeader>
+                    <TableHeader>Description</TableHeader>
+                    <TableHeader>Code</TableHeader>
+                    <TableHeader>Product Type</TableHeader>
+                    <TableHeader>Dimension</TableHeader>
+                    <TableHeader>Print Type</TableHeader>
+                    <TableHeader align="right">Action</TableHeader>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-gray-100">
+                  {loading ? (
+                    <tr>
+                      <td colSpan={9} className="px-5 py-16 text-center">
+                        <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-gray-200 border-t-emerald-600" />
+
+                        <p className="mt-3 text-sm text-gray-500">
+                          Loading products...
+                        </p>
+                      </td>
+                    </tr>
+                  ) : filteredProducts.length > 0 ? (
+                    filteredProducts.map((item, index) => {
+                      const customer = getCustomerFromItem(
                         item,
                         customers
                       );
 
-                    const itemId = getId(item);
+                      const itemId = getId(item);
 
-                    return (
-                      <tr
-                        key={
-                          itemId ||
-                          `product-${index}`
-                        }
-                        className="transition hover:bg-emerald-50/40"
-                      >
-                        {/* NUMBER */}
+                      return (
+                        <tr
+                          key={itemId || `product-${index}`}
+                          className="transition hover:bg-emerald-50/40"
+                        >
+                          <td className="whitespace-nowrap px-5 py-4 text-gray-400">
+                            {index + 1}
+                          </td>
 
-                        <td className="whitespace-nowrap px-5 py-4 text-gray-400">
-                          {index + 1}
-                        </td>
-
-                        {/* CUSTOMER */}
-
-                        <td className="min-w-45 px-5 py-4">
-                          <p
-                            className="font-semibold text-gray-900"
-                            title={
-                              customer.name || ""
-                            }
-                          >
-                            {customer.name || "—"}
-                          </p>
-
-                          <p className="mt-0.5 text-xs font-medium text-gray-400">
-                            {customer.code || "—"}
-                          </p>
-                        </td>
-
-                        {/* PRODUCT NAME */}
-
-                        <td className="min-w-45 max-w-60 px-5 py-4">
-                          <p
-                            className="wrap-break-word font-semibold text-gray-900"
-                            title={item.name || ""}
-                          >
-                            {item.name || "—"}
-                          </p>
-                        </td>
-
-                        {/* DESCRIPTION */}
-
-                        <td className="min-w-55 max-w-75 px-5 py-4">
-                          <p
-                            className="wrap-break-word text-gray-600"
-                            title={
-                              item.description || ""
-                            }
-                          >
-                            {item.description || "—"}
-                          </p>
-                        </td>
-
-                        {/* CODE */}
-
-                        <td className="whitespace-nowrap px-5 py-4">
-                          <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700">
-                            {item.code || "—"}
-                          </span>
-                        </td>
-
-                        {/* PRODUCT TYPE */}
-
-                        <td className="whitespace-nowrap px-5 py-4">
-                          <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
-                            {item.productType || "—"}
-                          </span>
-                        </td>
-
-                        {/* DIMENSION */}
-
-                        <td className="px-5 py-4">
-                          {formatDimension(item)}
-                        </td>
-
-                        {/* PRINT TYPE */}
-
-                        <td className="whitespace-nowrap px-5 py-4">
-                          <span className="rounded-lg bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700">
-                            {item.printingType || "—"}
-                          </span>
-                        </td>
-
-                        {/* ACTION */}
-
-                        <td className="whitespace-nowrap px-5 py-4">
-                          <div className="flex justify-end gap-2">
-                            {/* VIEW */}
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleView(item)
-                              }
-                              className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-600"
-                              title="View Item"
-                              aria-label="View Item"
+                          <td className="min-w-45 px-5 py-4">
+                            <p
+                              className="font-semibold text-gray-900"
+                              title={customer.name || ""}
                             >
-                              <MdVisibility className="text-lg" />
-                            </button>
+                              {customer.name || "—"}
+                            </p>
 
-                            {/* EDIT */}
+                            <p className="mt-0.5 text-xs font-medium text-gray-400">
+                              {customer.code || "—"}
+                            </p>
+                          </td>
 
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleEdit(item)
-                              }
-                              className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600"
-                              title="Edit Item"
-                              aria-label="Edit Item"
+                          <td className="min-w-45 max-w-60 px-5 py-4">
+                            <p
+                              className="wrap-break-word font-semibold text-gray-900"
+                              title={item.name || ""}
                             >
-                              <MdEdit className="text-lg" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  }
-                )
-              ) : (
-                /* EMPTY */
+                              {item.name || "—"}
+                            </p>
+                          </td>
 
-                <tr>
-                  <td
-                    colSpan={9}
-                    className="px-5 py-16 text-center"
-                  >
-                    <MdInventory2 className="mx-auto mb-3 text-5xl text-gray-300" />
+                          <td className="min-w-55 max-w-75 px-5 py-4">
+                            <p
+                              className="wrap-break-word text-gray-600"
+                              title={item.description || ""}
+                            >
+                              {item.description || "—"}
+                            </p>
+                          </td>
 
-                    <p className="font-semibold text-gray-600">
-                      {search.trim()
-                        ? "No matching products"
-                        : "No products found"}
-                    </p>
+                          <td className="whitespace-nowrap px-5 py-4">
+                            <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700">
+                              {item.code || "—"}
+                            </span>
+                          </td>
 
-                    <p className="mt-1 text-sm text-gray-400">
-                      {search.trim()
-                        ? "Try a different search term."
-                        : "Customer items will appear here."}
-                    </p>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                          <td className="whitespace-nowrap px-5 py-4">
+                            <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
+                              {item.productType || "—"}
+                            </span>
+                          </td>
 
-      {/* ======================================================
-          VIEW ITEM
-      ====================================================== */}
+                          <td className="px-5 py-4">
+                            {formatDimension(item)}
+                          </td>
 
-      <ModalCustomerItemView
-        isOpen={Boolean(viewingItem)}
-        onClose={handleCloseView}
-        item={viewingItem}
-      />
+                          <td className="whitespace-nowrap px-5 py-4">
+                            <span className="rounded-lg bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700">
+                              {item.printingType || "—"}
+                            </span>
+                          </td>
 
-      {/* ======================================================
-          EDIT ITEM
-      ====================================================== */}
+                          <td className="whitespace-nowrap px-5 py-4">
+                            <div className="flex justify-end gap-2">
 
-      <ModalCustomerItem
-        isOpen={Boolean(editingItem)}
-        onClose={handleCloseEdit}
-        customerId={editingCustomerId}
-        editItem={editingItem}
-        onSaved={handleEditSaved}
-      />
+                              {/* VIEW */}
 
-      {/* ======================================================
-          ADD ITEM - CUSTOMER SELECTION
-      ====================================================== */}
+                              <button
+                                type="button"
+                                onClick={() => handleView(item)}
+                                className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-600"
+                                title="View Item"
+                                aria-label="View Item"
+                              >
+                                <MdVisibility className="text-lg" />
+                              </button>
 
-      {showAddModal && (
-        <CustomerSelectionModal
-          customers={customers}
-          selectedCustomerId={selectedCustomerId}
-          loading={loadingCustomers}
-          onChange={setSelectedCustomerId}
-          onClose={handleCloseAdd}
-          onContinue={handleContinueAdd}
-        />
-      )}
+                              {/* EDIT */}
 
-      {/* ======================================================
-          ADD ITEM FORM
-      ====================================================== */}
+                              {canEditProduct && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleEdit(item)}
+                                  className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600"
+                                  title="Edit Item"
+                                  aria-label="Edit Item"
+                                >
+                                  <MdEdit className="text-lg" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={9} className="px-5 py-16 text-center">
+                        <MdInventory2 className="mx-auto mb-3 text-5xl text-gray-300" />
 
-      {!showAddModal && selectedCustomerId && (
-        <ModalCustomerItem
-          isOpen={Boolean(selectedCustomerId)}
-          onClose={() => {
-            setSelectedCustomerId("");
-          }}
-          customerId={selectedCustomerId}
-          editItem={null}
-          onSaved={handleAddSaved}
-        />
+                        <p className="font-semibold text-gray-600">
+                          {search.trim()
+                            ? "No matching products"
+                            : "No products found"}
+                        </p>
+
+                        <p className="mt-1 text-sm text-gray-400">
+                          {search.trim()
+                            ? "Try a different search term."
+                            : "Customer items will appear here."}
+                        </p>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* VIEW ITEM */}
+
+          <ModalCustomerItemView
+            isOpen={Boolean(viewingItem)}
+            onClose={handleCloseView}
+            item={viewingItem}
+          />
+
+          {/* EDIT ITEM */}
+
+          {canEditProduct && (
+            <ModalCustomerItem
+              isOpen={Boolean(editingItem)}
+              onClose={handleCloseEdit}
+              customerId={editingCustomerId}
+              editItem={editingItem}
+              onSaved={handleEditSaved}
+            />
+          )}
+
+          {/* ADD ITEM - CUSTOMER SELECTION */}
+
+          {canAddProduct && showAddModal && (
+            <CustomerSelectionModal
+              customers={customers}
+              selectedCustomerId={selectedCustomerId}
+              loading={loadingCustomers}
+              onChange={setSelectedCustomerId}
+              onClose={handleCloseAdd}
+              onContinue={handleContinueAdd}
+            />
+          )}
+
+          {/* ADD ITEM FORM */}
+
+          {canAddProduct &&
+            !showAddModal &&
+            selectedCustomerId && (
+              <ModalCustomerItem
+                isOpen={Boolean(selectedCustomerId)}
+                onClose={() => {
+                  setSelectedCustomerId("");
+                }}
+                customerId={selectedCustomerId}
+                editItem={null}
+                onSaved={handleAddSaved}
+              />
+            )}
+        </>
       )}
     </>
   );
@@ -924,9 +919,7 @@ const TableHeader = ({
   return (
     <th
       className={`whitespace-nowrap px-5 py-3 text-xs font-bold uppercase tracking-wide text-gray-500 ${
-        align === "right"
-          ? "text-right"
-          : "text-left"
+        align === "right" ? "text-right" : "text-left"
       }`}
     >
       {children}
@@ -954,6 +947,7 @@ const CustomerSelectionModal = ({
   return (
     <div className="fixed inset-0 z-90 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
       <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
+
         {/* HEADER */}
 
         <div className="border-b border-gray-200 px-5 py-4">
@@ -962,8 +956,7 @@ const CustomerSelectionModal = ({
           </h2>
 
           <p className="mt-1 text-xs text-gray-500">
-            Select the customer for this new
-            product.
+            Select the customer for this new product.
           </p>
         </div>
 
@@ -1014,12 +1007,8 @@ const CustomerSelectionModal = ({
                     key={customerId}
                     value={customerId}
                   >
-                    {customer.name ||
-                      "Unnamed Customer"}
-
-                    {customer.code
-                      ? ` — ${customer.code}`
-                      : ""}
+                    {customer.name || "Unnamed Customer"}
+                    {customer.code ? ` — ${customer.code}` : ""}
                   </option>
                 );
               })}

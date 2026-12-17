@@ -23,7 +23,6 @@ const REGISTER_URL = "/api/auth/register";
 // ============================================================
 // DEFAULT PERMISSIONS
 // ============================================================
-
 const defaultPermissions = {
   factoryCard: {
     view: true,
@@ -33,6 +32,13 @@ const defaultPermissions = {
   },
 
   customer: {
+    view: true,
+    add: false,
+    edit: false,
+    delete: false,
+  },
+
+  product: {
     view: true,
     add: false,
     edit: false,
@@ -60,7 +66,6 @@ const defaultPermissions = {
     delete: false,
   },
 };
-
 // ============================================================
 // HELPERS
 // ============================================================
@@ -91,6 +96,11 @@ const normalizePermissions = (permissions = {}) => {
     customer: {
       ...defaults.customer,
       ...(permissions.customer || {}),
+    },
+
+    product: {
+      ...defaults.product,
+      ...(permissions.product || {}),
     },
 
     machineOperationLog: {

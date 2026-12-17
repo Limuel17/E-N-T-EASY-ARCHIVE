@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 
@@ -6,27 +7,31 @@ import {
   MdKeyboardArrowDown,
   MdMenu,
   MdClose,
+  MdInventory2,
   MdPeople,
-  MdWork,
   MdShoppingCart,
+  MdWork,
 } from "react-icons/md";
 
+import { RiAdminFill } from "react-icons/ri";
 import { SiDevelopmentcontainers } from "react-icons/si";
-
-import {
-  VscDeveloperTools,
-  VscFile,
-} from "react-icons/vsc";
+import { VscDeveloperTools } from "react-icons/vsc";
 
 import { useAuth } from "../../context/AuthContext";
 
+// ============================================================
+// COMPONENT
+// ============================================================
+
 const EmployeeSidebar = () => {
   const location = useLocation();
+  const currentPath = location.pathname;
+
   const { user: currentUser } = useAuth();
 
-  /* ================================================================
-     USER
-  ================================================================ */
+  // ==========================================================
+  // USER AND PERMISSIONS
+  // ==========================================================
 
   const currentUserRole = String(
     currentUser?.role || ""
@@ -34,57 +39,93 @@ const EmployeeSidebar = () => {
 
   const isAdmin = currentUserRole === "admin";
 
-  /*
-    Customers are temporarily enabled so we can
-    confirm the sidebar and route are working.
-  */
-  const canViewCustomers = true;
+  const permissions = currentUser?.permissions || {};
 
-  /*
-    Job Orders and Procurement will remain hidden
-    until their permission modules are created.
-  */
+  const canViewCustomers =
+    isAdmin || permissions.customer?.view === true;
+
+  const canViewProducts =
+    isAdmin || permissions.product?.view === true;
+    
+
+  const canViewFactoryCard =
+    isAdmin || permissions.factoryCard?.view === true;
+
+  const canViewMachineOperationLog =
+    isAdmin ||
+    permissions.machineOperationLog?.view === true;
+
+  const canViewTicket =
+    isAdmin || permissions.ticket?.view === true;
+
+  // Not yet configured
   const canViewJobOrders = false;
+  const canViewInventory = false;
   const canViewProcurement = false;
 
-  /* ================================================================
-     PAGE DETECTION
-  ================================================================ */
+  const canViewAdminManagement = isAdmin;
+
+  // ==========================================================
+  // PAGE DETECTION
+  // ==========================================================
+
+  const isCustomersPage =
+    currentPath.startsWith("/employee/customers") ||
+    currentPath.startsWith("/employee/products");
 
   const isDevelopmentPage =
-    location.pathname.startsWith(
-      "/employee/development"
-    );
+    currentPath.startsWith("/employee/development");
+
+  const isInventoryPage =
+    currentPath.startsWith("/employee/inventory");
 
   const isProcurementPage =
-    location.pathname.startsWith(
-      "/employee/procurement"
-    );
+    currentPath.startsWith("/employee/procurement");
 
-  /* ================================================================
-     SIDEBAR STATE
-  ================================================================ */
+  // ==========================================================
+  // DROPDOWN STATES
+  // ==========================================================
 
-  const [developmentOpen, setDevelopmentOpen] =
-    useState(isDevelopmentPage);
-
-  const [procurementOpen, setProcurementOpen] =
-    useState(isProcurementPage);
-
-  const [mobileOpen, setMobileOpen] =
+  const [customersManuallyOpen, setCustomersManuallyOpen] =
     useState(false);
 
-  /* ================================================================
-     MOBILE MENU
-  ================================================================ */
+  const [developmentManuallyOpen, setDevelopmentManuallyOpen] =
+    useState(false);
+
+  const [inventoryManuallyOpen, setInventoryManuallyOpen] =
+    useState(false);
+
+  const [procurementManuallyOpen, setProcurementManuallyOpen] =
+    useState(false);
+
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Active routes automatically keep their dropdown expanded.
+  // No useEffect or synchronous state updates are needed.
+
+  const customersOpen =
+    isCustomersPage || customersManuallyOpen;
+
+  const developmentOpen =
+    isDevelopmentPage || developmentManuallyOpen;
+
+  const inventoryOpen =
+    isInventoryPage || inventoryManuallyOpen;
+
+  const procurementOpen =
+    isProcurementPage || procurementManuallyOpen;
+
+  // ==========================================================
+  // MOBILE MENU
+  // ==========================================================
 
   const closeMobileMenu = () => {
     setMobileOpen(false);
   };
 
-  /* ================================================================
-     NAVIGATION CLASSES
-  ================================================================ */
+  // ==========================================================
+  // NAVIGATION STYLES
+  // ==========================================================
 
   const navClass = ({ isActive }) =>
     `flex items-center gap-3 rounded-lg px-4 py-3 transition ${
@@ -93,25 +134,45 @@ const EmployeeSidebar = () => {
         : "text-gray-300 hover:bg-slate-800 hover:text-white"
     }`;
 
-  const submenuClass = ({
-    isActive,
-    extraActive = false,
-  }) =>
+  const dropdownLinkClass = ({ isActive }) =>
     `block rounded-lg px-3 py-2.5 text-sm transition ${
-      isActive || extraActive
+      isActive
         ? "bg-indigo-600 text-white shadow-sm"
         : "text-gray-400 hover:bg-slate-800 hover:text-white"
     }`;
 
-  /* ================================================================
-     RENDER
-  ================================================================ */
+  const dropdownButtonClass = (isActive) =>
+    `flex w-full items-center justify-between rounded-lg px-4 py-3 transition ${
+      isActive
+        ? "bg-slate-800 text-white"
+        : "text-gray-300 hover:bg-slate-800 hover:text-white"
+    }`;
+
+  const arrowClass = (isOpen) =>
+    `text-xl transition-transform duration-200 ${
+      isOpen ? "rotate-180" : ""
+    }`;
+
+  // ==========================================================
+  // ACTIVE NESTED ROUTE
+  // ==========================================================
+
+  const nestedLinkClass = (basePath) => {
+    return ({ isActive }) =>
+      dropdownLinkClass({
+        isActive:
+          isActive ||
+          currentPath.startsWith(`${basePath}/`),
+      });
+  };
+
+  // ==========================================================
+  // RENDER
+  // ==========================================================
 
   return (
     <>
-      {/* ============================================================
-          MOBILE TOP BAR
-      ============================================================ */}
+      {/* MOBILE HEADER */}
 
       <div className="fixed left-0 right-0 top-0 z-40 flex h-16 items-center bg-slate-900 px-4 text-white shadow-md lg:hidden">
         <button
@@ -119,6 +180,7 @@ const EmployeeSidebar = () => {
           onClick={() => setMobileOpen(true)}
           className="rounded-lg p-2 text-2xl transition hover:bg-slate-800"
           aria-label="Open menu"
+          aria-expanded={mobileOpen}
         >
           <MdMenu />
         </button>
@@ -128,9 +190,7 @@ const EmployeeSidebar = () => {
         </span>
       </div>
 
-      {/* ============================================================
-          MOBILE OVERLAY
-      ============================================================ */}
+      {/* MOBILE OVERLAY */}
 
       {mobileOpen && (
         <div
@@ -140,13 +200,12 @@ const EmployeeSidebar = () => {
         />
       )}
 
-      {/* ============================================================
-          SIDEBAR
-      ============================================================ */}
+      {/* SIDEBAR */}
 
       <aside
         className={`
-          fixed left-0 top-0 z-50 h-screen w-72
+          fixed left-0 top-0 z-50
+          flex h-screen w-72 flex-col
           bg-slate-900 p-5 text-white shadow-xl
           transition-transform duration-300
           lg:w-64 lg:translate-x-0
@@ -157,11 +216,9 @@ const EmployeeSidebar = () => {
           }
         `}
       >
-        {/* ==========================================================
-            HEADER
-        ========================================================== */}
+        {/* LOGO */}
 
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex shrink-0 items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-600">
               <VscDeveloperTools className="text-xl" />
@@ -188,245 +245,325 @@ const EmployeeSidebar = () => {
           </button>
         </div>
 
-        {/* ==========================================================
-            NAVIGATION
-        ========================================================== */}
+        {/* NAVIGATION */}
 
-        <ul className="space-y-2">
+        <nav className="min-h-0 flex-1 overflow-y-auto pb-20">
+          <ul className="space-y-2">
 
-          {/* ========================================================
-              DASHBOARD
-          ======================================================== */}
+            {/* DASHBOARD */}
 
-          <li>
-            <NavLink
-              to="/employee/dashboard"
-              end
-              onClick={closeMobileMenu}
-              className={navClass}
-            >
-              <MdDashboard className="text-xl" />
-              <span>Dashboard</span>
-            </NavLink>
-          </li>
-
-          {/* ========================================================
-              CUSTOMERS
-          ======================================================== */}
-
-          {canViewCustomers && (
             <li>
               <NavLink
-                to="/employee/customers"
+                to="/employee/dashboard"
                 end
                 onClick={closeMobileMenu}
                 className={navClass}
               >
-                <MdPeople className="text-xl" />
-                <span>Customers</span>
+                <MdDashboard className="text-xl" />
+                <span>Dashboard</span>
               </NavLink>
             </li>
-          )}
 
-          {/* ========================================================
-              JOB ORDERS
-          ======================================================== */}
+            {/* CUSTOMERS */}
 
-          {canViewJobOrders && (
-            <li>
-              <NavLink
-                to="/employee/job-orders"
-                end
-                onClick={closeMobileMenu}
-                className={navClass}
-              >
-                <MdWork className="text-xl" />
-                <span>Job Orders</span>
-              </NavLink>
-            </li>
-          )}
-
-          {/* ========================================================
-              PROCUREMENT
-          ======================================================== */}
-
-          {canViewProcurement && (
-            <li>
-              <button
-                type="button"
-                onClick={() =>
-                  setProcurementOpen(
-                    (previous) => !previous
-                  )
-                }
-                className={`
-                  flex w-full items-center justify-between
-                  rounded-lg px-4 py-3 transition
-                  ${
-                    isProcurementPage
-                      ? "bg-slate-800 text-white"
-                      : "text-gray-300 hover:bg-slate-800 hover:text-white"
+            {(canViewCustomers || canViewProducts) && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCustomersManuallyOpen((previous) => !previous)
                   }
-                `}
-              >
-                <div className="flex items-center gap-3">
-                  <MdShoppingCart className="text-xl" />
+                  className={dropdownButtonClass(isCustomersPage)}
+                  aria-expanded={customersOpen}
+                >
+                  <div className="flex items-center gap-3">
+                    <MdPeople className="text-xl" />
+                    <span>Customers</span>
+                  </div>
 
-                  <span>Procurement</span>
-                </div>
+                  <MdKeyboardArrowDown
+                    className={arrowClass(customersOpen)}
+                  />
+                </button>
 
-                <MdKeyboardArrowDown
-                  className={`
-                    text-xl transition-transform duration-200
-                    ${
-                      procurementOpen
-                        ? "rotate-180"
-                        : ""
-                    }
-                  `}
-                />
-              </button>
+                {customersOpen && (
+                  <ul className="mt-1 space-y-1 pl-6 sm:pl-10">
 
-              {procurementOpen && (
-                <ul className="mt-1 space-y-1 pl-6 sm:pl-10">
+                    {canViewCustomers && (
+                      <li>
+                        <NavLink
+                          to="/employee/customers"
+                          end
+                          onClick={closeMobileMenu}
+                          className={dropdownLinkClass}
+                        >
+                          Client Profiles
+                        </NavLink>
+                      </li>
+                    )}
 
-                  <li>
-                    <NavLink
-                      to="/employee/procurement/requisitions"
-                      onClick={closeMobileMenu}
-                      className={submenuClass}
-                    >
-                      <div className="flex items-center gap-2">
-                        <VscFile />
-                        <span>Requisitions</span>
-                      </div>
-                    </NavLink>
-                  </li>
+                    {canViewProducts && (
+                      <li>
+                        <NavLink
+                          to="/employee/products"
+                          onClick={closeMobileMenu}
+                          className={nestedLinkClass(
+                            "/employee/products"
+                          )}
+                        >
+                          Product
+                        </NavLink>
+                      </li>
+                    )}
 
-                  <li>
-                    <NavLink
-                      to="/employee/procurement/purchase-orders"
-                      onClick={closeMobileMenu}
-                      className={submenuClass}
-                    >
-                      <div className="flex items-center gap-2">
-                        <VscFile />
-                        <span>Purchase Orders</span>
-                      </div>
-                    </NavLink>
-                  </li>
-
-                </ul>
-              )}
-            </li>
-          )}
-
-          {/* ========================================================
-              DEVELOPMENT
-          ======================================================== */}
-
-          <li>
-            <button
-              type="button"
-              onClick={() =>
-                setDevelopmentOpen(
-                  (previous) => !previous
-                )
-              }
-              className={`
-                flex w-full items-center justify-between
-                rounded-lg px-4 py-3 transition
-                ${
-                  isDevelopmentPage
-                    ? "bg-slate-800 text-white"
-                    : "text-gray-300 hover:bg-slate-800 hover:text-white"
-                }
-              `}
-            >
-              <div className="flex items-center gap-3">
-                <SiDevelopmentcontainers className="text-xl" />
-                <span>Development</span>
-              </div>
-
-              <MdKeyboardArrowDown
-                className={`
-                  text-xl transition-transform duration-200
-                  ${
-                    developmentOpen
-                      ? "rotate-180"
-                      : ""
-                  }
-                `}
-              />
-            </button>
-
-            {developmentOpen && (
-              <ul className="mt-1 space-y-1 pl-6 sm:pl-10">
-
-                {/* FACTORY CARD */}
-
-                <li>
-                  <NavLink
-                    to="/employee/development/factorycard"
-                    end
-                    onClick={closeMobileMenu}
-                    className={({ isActive }) =>
-                      submenuClass({
-                        isActive,
-                        extraActive:
-                          location.pathname.startsWith(
-                            "/employee/development/factorycard/"
-                          ),
-                      })
-                    }
-                  >
-                    <div className="flex items-center gap-2">
-                      <VscFile />
-                      <span>Factory Card</span>
-                    </div>
-                  </NavLink>
-                </li>
-
-                {/* MACHINE OPERATION LOG */}
-
-                <li>
-                  <NavLink
-                    to="/employee/development/machine-operation-log"
-                    end
-                    onClick={closeMobileMenu}
-                    className={submenuClass}
-                  >
-                    <div className="flex items-center gap-2">
-                      <VscDeveloperTools />
-                      <span>Machine Operation Log</span>
-                    </div>
-                  </NavLink>
-                </li>
-
-              </ul>
+                  </ul>
+                )}
+              </li>
             )}
-          </li>
 
-          {/* ========================================================
-              REQUEST TICKET
-          ======================================================== */}
+            {/* JOB ORDERS */}
 
-          <li>
-            <NavLink
-              to="/employee/ticket"
-              onClick={closeMobileMenu}
-              className={navClass}
-            >
-              <VscFile className="text-xl" />
-              <span>Request Ticket</span>
-            </NavLink>
-          </li>
+            {canViewJobOrders && (
+              <li>
+                <NavLink
+                  to="/employee/job-orders"
+                  end
+                  onClick={closeMobileMenu}
+                  className={navClass}
+                >
+                  <MdWork className="text-xl" />
+                  <span>Job Orders</span>
+                </NavLink>
+              </li>
+            )}
 
-        </ul>
+            {/* ADMIN MANAGEMENT */}
 
-        {/* ==========================================================
-            FOOTER
-        ========================================================== */}
+            {canViewAdminManagement && (
+              <li>
+                <NavLink
+                  to="/admin/management"
+                  onClick={closeMobileMenu}
+                  className={navClass}
+                >
+                  <RiAdminFill className="text-xl" />
+                  <span>Admin Management</span>
+                </NavLink>
+              </li>
+            )}
+
+            {/* DEVELOPMENT */}
+
+            {(canViewFactoryCard ||
+              canViewMachineOperationLog) && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDevelopmentManuallyOpen(
+                      (previous) => !previous
+                    )
+                  }
+                  className={dropdownButtonClass(
+                    isDevelopmentPage
+                  )}
+                  aria-expanded={developmentOpen}
+                >
+                  <div className="flex items-center gap-3">
+                    <SiDevelopmentcontainers className="text-xl" />
+                    <span>Development</span>
+                  </div>
+
+                  <MdKeyboardArrowDown
+                    className={arrowClass(developmentOpen)}
+                  />
+                </button>
+
+                {developmentOpen && (
+                  <ul className="mt-1 space-y-1 pl-6 sm:pl-10">
+
+                    {canViewFactoryCard && (
+                      <li>
+                        <NavLink
+                          to="/employee/development/factorycard"
+                          className={nestedLinkClass(
+                            "/employee/development/factorycard"
+                          )}
+                          onClick={closeMobileMenu}
+                        >
+                          Factory Card
+                        </NavLink>
+                      </li>
+                    )}
+
+                    {canViewMachineOperationLog && (
+                      <li>
+                        <NavLink
+                          to="/employee/development/machine-operation-log"
+                          className={nestedLinkClass(
+                            "/employee/development/machine-operation-log"
+                          )}
+                          onClick={closeMobileMenu}
+                        >
+                          Machine Operation Log
+                        </NavLink>
+                      </li>
+                    )}
+
+                  </ul>
+                )}
+              </li>
+            )}
+
+            {/* INVENTORY */}
+
+            {canViewInventory && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setInventoryManuallyOpen((previous) => !previous)
+                  }
+                  className={dropdownButtonClass(isInventoryPage)}
+                  aria-expanded={inventoryOpen}
+                >
+                  <div className="flex items-center gap-3">
+                    <MdInventory2 className="text-xl" />
+                    <span>Inventory</span>
+                  </div>
+
+                  <MdKeyboardArrowDown
+                    className={arrowClass(inventoryOpen)}
+                  />
+                </button>
+
+                {inventoryOpen && (
+                  <ul className="mt-1 space-y-1 pl-6 sm:pl-10">
+                    <li>
+                      <NavLink
+                        to="/employee/inventory/milled-run-sheets"
+                        onClick={closeMobileMenu}
+                        className={dropdownLinkClass}
+                      >
+                        Milled Run Sheets
+                      </NavLink>
+                    </li>
+
+                    <li>
+                      <NavLink
+                        to="/employee/inventory/consumables"
+                        onClick={closeMobileMenu}
+                        className={dropdownLinkClass}
+                      >
+                        Consumables
+                      </NavLink>
+                    </li>
+
+                    <li>
+                      <NavLink
+                        to="/employee/inventory/tools"
+                        onClick={closeMobileMenu}
+                        className={dropdownLinkClass}
+                      >
+                        Tools
+                      </NavLink>
+                    </li>
+
+                    <li>
+                      <NavLink
+                        to="/employee/inventory/paper-roll"
+                        onClick={closeMobileMenu}
+                        className={dropdownLinkClass}
+                      >
+                        Paper Roll
+                      </NavLink>
+                    </li>
+
+                    <li>
+                      <NavLink
+                        to="/employee/inventory/finished-goods"
+                        onClick={closeMobileMenu}
+                        className={dropdownLinkClass}
+                      >
+                        Finished Goods
+                      </NavLink>
+                    </li>
+                  </ul>
+                )}
+              </li>
+            )}
+
+            {/* PROCUREMENT */}
+
+            {canViewProcurement && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setProcurementManuallyOpen(
+                      (previous) => !previous
+                    )
+                  }
+                  className={dropdownButtonClass(
+                    isProcurementPage
+                  )}
+                  aria-expanded={procurementOpen}
+                >
+                  <div className="flex items-center gap-3">
+                    <MdShoppingCart className="text-xl" />
+                    <span>Procurement</span>
+                  </div>
+
+                  <MdKeyboardArrowDown
+                    className={arrowClass(procurementOpen)}
+                  />
+                </button>
+
+                {procurementOpen && (
+                  <ul className="mt-1 space-y-1 pl-6 sm:pl-10">
+                    <li>
+                      <NavLink
+                        to="/employee/procurement/requisitions"
+                        onClick={closeMobileMenu}
+                        className={dropdownLinkClass}
+                      >
+                        Requisitions
+                      </NavLink>
+                    </li>
+
+                    <li>
+                      <NavLink
+                        to="/employee/procurement/purchase-orders"
+                        onClick={closeMobileMenu}
+                        className={dropdownLinkClass}
+                      >
+                        Purchase Orders
+                      </NavLink>
+                    </li>
+                  </ul>
+                )}
+              </li>
+            )}
+
+            {/* TICKET */}
+
+            {canViewTicket && (
+              <li>
+                <NavLink
+                  to="/employee/ticket"
+                  onClick={closeMobileMenu}
+                  className={navClass}
+                >
+                  <VscDeveloperTools className="text-xl" />
+                  <span>Ticket</span>
+                </NavLink>
+              </li>
+            )}
+
+          </ul>
+        </nav>
+
+        {/* FOOTER */}
 
         <div className="absolute bottom-5 left-5 right-5">
           <div className="border-t border-slate-800 pt-4">

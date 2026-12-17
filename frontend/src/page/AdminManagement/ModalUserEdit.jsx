@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from "react";
+
+import { useEffect, useRef } from "react";
 
 import { IoClose } from "react-icons/io5";
 import {
@@ -27,6 +28,11 @@ const PERMISSION_MODULES = [
     description: "Manage customer records",
   },
   {
+    key: "product",
+    label: "Product",
+    description: "Manage customer product records",
+  },
+  {
     key: "machineOperationLog",
     label: "Machine Operation Log",
     description: "Manage machine operation records",
@@ -44,22 +50,10 @@ const PERMISSION_MODULES = [
 ];
 
 const PERMISSION_ACTIONS = [
-  {
-    key: "view",
-    label: "View",
-  },
-  {
-    key: "add",
-    label: "Add",
-  },
-  {
-    key: "edit",
-    label: "Edit",
-  },
-  {
-    key: "delete",
-    label: "Delete",
-  },
+  { key: "view", label: "View" },
+  { key: "add", label: "Add" },
+  { key: "edit", label: "Edit" },
+  { key: "delete", label: "Delete" },
 ];
 
 // ============================================================
@@ -118,47 +112,42 @@ const ModalUserEdit = ({
   // PROFILE IMAGE PREVIEW
   // ==========================================================
 
-  const preview = useMemo(() => {
+  const imageRef = useRef(null);
+
+  useEffect(() => {
+    const imageElement = imageRef.current;
     const image = formData?.profileImage;
 
+    if (!imageElement) {
+      return undefined;
+    }
+
     if (!image) {
-      return null;
+      imageElement.removeAttribute("src");
+      return undefined;
     }
 
     if (image instanceof File) {
-      return URL.createObjectURL(image);
+      const objectUrl = URL.createObjectURL(image);
+
+      imageElement.src = objectUrl;
+
+      return () => {
+        URL.revokeObjectURL(objectUrl);
+      };
     }
 
     const imagePath = String(image);
 
-    if (
+    imageElement.src =
       imagePath.startsWith("http://") ||
       imagePath.startsWith("https://")
-    ) {
-      return imagePath;
-    }
+        ? imagePath
+        : imagePath.startsWith("/")
+          ? imagePath
+          : `/${imagePath}`;
 
-    return imagePath.startsWith("/")
-      ? imagePath
-      : `/${imagePath}`;
-  }, [formData?.profileImage]);
-
-  // ==========================================================
-  // CLEAN OBJECT URL
-  // ==========================================================
-
-  useEffect(() => {
-    const image = formData?.profileImage;
-
-    if (!(image instanceof File)) {
-      return undefined;
-    }
-
-    const objectUrl = URL.createObjectURL(image);
-
-    return () => {
-      URL.revokeObjectURL(objectUrl);
-    };
+    return undefined;
   }, [formData?.profileImage]);
 
   // ==========================================================
@@ -255,9 +244,14 @@ const ModalUserEdit = ({
     moduleKey,
     actionKey
   ) => {
-    return Boolean(
-      formData?.permissions?.[moduleKey]?.[actionKey]
-    );
+    const modulePermissions =
+      formData?.permissions?.[moduleKey];
+
+    if (!modulePermissions) {
+      return actionKey === "view";
+    }
+
+    return modulePermissions[actionKey] === true;
   };
 
   // ==========================================================
@@ -285,18 +279,13 @@ const ModalUserEdit = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/60 p-3 backdrop-blur-sm sm:p-5">
       <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/20 bg-white shadow-2xl">
-        {/* ======================================================
-            HEADER
-        ====================================================== */}
+
+        {/* HEADER */}
 
         <div className="flex shrink-0 items-center justify-between border-b border-gray-200 bg-white px-5 py-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-              {isEdit ? (
-                <FiUser className="text-lg" />
-              ) : (
-                <FiUser className="text-lg" />
-              )}
+              <FiUser className="text-lg" />
             </div>
 
             <div className="min-w-0">
@@ -322,18 +311,15 @@ const ModalUserEdit = ({
           </button>
         </div>
 
-        {/* ======================================================
-            FORM
-        ====================================================== */}
+        {/* FORM */}
 
         <form
           onSubmit={onSubmit}
           className="min-h-0 overflow-y-auto"
         >
           <div className="space-y-6 px-5 py-5 sm:px-6 sm:py-6">
-            {/* ==================================================
-                PROFILE
-            ================================================== */}
+
+            {/* PROFILE */}
 
             <section>
               <div className="mb-3">
@@ -348,12 +334,10 @@ const ModalUserEdit = ({
 
               <div className="rounded-2xl border border-gray-200 bg-gray-50/80 p-4 sm:p-5">
                 <div className="flex flex-col items-center gap-4 sm:flex-row">
-                  {/* Avatar */}
-
                   <div className="relative shrink-0">
-                    {preview ? (
+                    {formData?.profileImage ? (
                       <img
-                        src={preview}
+                        ref={imageRef}
                         alt="Profile preview"
                         className="h-24 w-24 rounded-2xl border-4 border-white object-cover shadow-md"
                       />
@@ -363,8 +347,6 @@ const ModalUserEdit = ({
                       </div>
                     )}
                   </div>
-
-                  {/* Upload */}
 
                   <div className="min-w-0 flex-1 text-center sm:text-left">
                     <p className="text-sm font-semibold text-gray-800">
@@ -400,9 +382,7 @@ const ModalUserEdit = ({
               </div>
             </section>
 
-            {/* ==================================================
-                ACCOUNT INFORMATION
-            ================================================== */}
+            {/* ACCOUNT INFORMATION */}
 
             <section>
               <div className="mb-3">
@@ -416,7 +396,8 @@ const ModalUserEdit = ({
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* Full Name */}
+
+                {/* FULL NAME */}
 
                 <div>
                   <label
@@ -438,7 +419,7 @@ const ModalUserEdit = ({
                   />
                 </div>
 
-                {/* Email */}
+                {/* EMAIL */}
 
                 <div>
                   <label
@@ -460,7 +441,7 @@ const ModalUserEdit = ({
                   />
                 </div>
 
-                {/* Address */}
+                {/* ADDRESS */}
 
                 <div className="sm:col-span-2">
                   <label
@@ -481,7 +462,7 @@ const ModalUserEdit = ({
                   />
                 </div>
 
-                {/* Position */}
+                {/* POSITION */}
 
                 <div>
                   <label
@@ -515,7 +496,7 @@ const ModalUserEdit = ({
                   )}
                 </div>
 
-                {/* Role */}
+                {/* ROLE */}
 
                 <div>
                   <label
@@ -537,13 +518,8 @@ const ModalUserEdit = ({
                         : inputClass
                     }
                   >
-                    <option value="employee">
-                      Employee
-                    </option>
-
-                    <option value="admin">
-                      Admin
-                    </option>
+                    <option value="employee">Employee</option>
+                    <option value="admin">Admin</option>
                   </select>
 
                   {isEmployeeEditing && (
@@ -554,7 +530,7 @@ const ModalUserEdit = ({
                   )}
                 </div>
 
-                {/* Password */}
+                {/* PASSWORD */}
 
                 {!isEdit && (
                   <div className="sm:col-span-2">
@@ -579,17 +555,14 @@ const ModalUserEdit = ({
                     />
 
                     <p className="mt-1.5 text-[11px] text-gray-400">
-                      Password must contain at least 6
-                      characters.
+                      Password must contain at least 6 characters.
                     </p>
                   </div>
                 )}
               </div>
             </section>
 
-            {/* ==================================================
-                PERMISSIONS
-            ================================================== */}
+            {/* PERMISSIONS */}
 
             {canManagePermissions && (
               <section>
@@ -604,14 +577,14 @@ const ModalUserEdit = ({
                     </h3>
 
                     <p className="mt-1 text-xs text-gray-500">
-                      Choose which modules and actions this
-                      user can access.
+                      Choose which modules and actions this user can access.
                     </p>
                   </div>
                 </div>
 
                 <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-                  {/* Desktop Table */}
+
+                  {/* DESKTOP TABLE */}
 
                   <div className="hidden overflow-x-auto md:block">
                     <table className="w-full min-w-162.5">
@@ -658,14 +631,11 @@ const ModalUserEdit = ({
                               </td>
 
                               {PERMISSION_ACTIONS.map(
-                                ({
-                                  key: actionKey,
-                                }) => {
-                                  const checked =
-                                    hasPermission(
-                                      key,
-                                      actionKey
-                                    );
+                                ({ key: actionKey }) => {
+                                  const checked = hasPermission(
+                                    key,
+                                    actionKey
+                                  );
 
                                   return (
                                     <td
@@ -706,7 +676,7 @@ const ModalUserEdit = ({
                     </table>
                   </div>
 
-                  {/* Mobile Permission Cards */}
+                  {/* MOBILE PERMISSION CARDS */}
 
                   <div className="divide-y divide-gray-100 md:hidden">
                     {PERMISSION_MODULES.map(
@@ -735,11 +705,10 @@ const ModalUserEdit = ({
                                 key: actionKey,
                                 label: actionLabel,
                               }) => {
-                                const checked =
-                                  hasPermission(
-                                    key,
-                                    actionKey
-                                  );
+                                const checked = hasPermission(
+                                  key,
+                                  actionKey
+                                );
 
                                 return (
                                   <label
@@ -792,18 +761,14 @@ const ModalUserEdit = ({
                   <FiShield className="mt-0.5 shrink-0 text-xs text-gray-400" />
 
                   <p className="text-[11px] leading-relaxed text-gray-400">
-                    View controls access to the module.
-                    Add, Edit, and Delete control the
-                    corresponding actions.
+                    View controls access to the module. Add, Edit, and Delete control the corresponding actions.
                   </p>
                 </div>
               </section>
             )}
           </div>
 
-          {/* ======================================================
-              FOOTER
-          ====================================================== */}
+          {/* FOOTER */}
 
           <div className="sticky bottom-0 flex shrink-0 flex-col-reverse gap-3 border-t border-gray-200 bg-white/95 px-5 py-4 backdrop-blur sm:flex-row sm:justify-end sm:px-6">
             <button

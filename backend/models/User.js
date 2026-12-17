@@ -1,4 +1,9 @@
+
 import mongoose from "mongoose";
+
+// ============================================================
+// PERMISSION SCHEMA
+// ============================================================
 
 const permissionSchema = new mongoose.Schema(
   {
@@ -6,17 +11,14 @@ const permissionSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
-
     add: {
       type: Boolean,
       default: false,
     },
-
     edit: {
       type: Boolean,
       default: false,
     },
-
     delete: {
       type: Boolean,
       default: false,
@@ -26,6 +28,10 @@ const permissionSchema = new mongoose.Schema(
     _id: false,
   }
 );
+
+// ============================================================
+// USER SCHEMA
+// ============================================================
 
 const userSchema = new mongoose.Schema(
   {
@@ -70,21 +76,25 @@ const userSchema = new mongoose.Schema(
       default: "",
     },
 
-    // ========================================
+    // ========================================================
     // USER PERMISSIONS
-    // ========================================
+    // ========================================================
 
     permissions: {
       factoryCard: {
         type: permissionSchema,
         default: () => ({}),
       },
-       customer: {
-    view: Boolean,
-    add: Boolean,
-    edit: Boolean,
-    delete: Boolean,
-  },
+
+      customer: {
+        type: permissionSchema,
+        default: () => ({}),
+      },
+
+      product: {
+        type: permissionSchema,
+        default: () => ({}),
+      },
 
       machineOperationLog: {
         type: permissionSchema,
@@ -106,6 +116,10 @@ const userSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// ============================================================
+// MODEL
+// ============================================================
 
 const User = mongoose.model("User", userSchema);
 

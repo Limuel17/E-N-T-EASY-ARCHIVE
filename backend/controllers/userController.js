@@ -1,32 +1,26 @@
+
 import mongoose from "mongoose";
 import bcrypt from "bcrypt";
 import { randomBytes } from "node:crypto";
 
 import User from "../models/User.js";
 
-// =========================================================
+// ============================================================
 // HELPERS
-// =========================================================
+// ============================================================
 
-const isAdminUser = (req) => {
-  return (
-    String(req.user?.role || "").toLowerCase() === "admin"
-  );
-};
+const isAdminUser = (req) =>
+  String(req.user?.role || "").toLowerCase() === "admin";
 
-const isEmployeeUser = (req) => {
-  return (
-    String(req.user?.role || "").toLowerCase() === "employee"
-  );
-};
+const isEmployeeUser = (req) =>
+  String(req.user?.role || "").toLowerCase() === "employee";
 
-const isValidObjectId = (id) => {
-  return mongoose.Types.ObjectId.isValid(id);
-};
+const isValidObjectId = (id) =>
+  mongoose.Types.ObjectId.isValid(id);
 
-// =========================================================
-// PERMISSION HELPERS
-// =========================================================
+// ============================================================
+// DEFAULT PERMISSIONS
+// ============================================================
 
 const DEFAULT_PERMISSIONS = {
   factoryCard: {
@@ -35,75 +29,92 @@ const DEFAULT_PERMISSIONS = {
     edit: false,
     delete: false,
   },
-
+  customer: {
+    view: true,
+    add: false,
+    edit: false,
+    delete: false,
+  },
+  product: {
+    view: true,
+    add: false,
+    edit: false,
+    delete: false,
+  },
   machineOperationLog: {
     view: true,
     add: false,
     edit: false,
     delete: false,
   },
-
   ticket: {
     view: true,
     add: false,
     edit: false,
     delete: false,
   },
-
   milledRunSheet: {
     view: true,
     add: false,
     edit: false,
     delete: false,
   },
-   customer: {
-    view: true,
-    add: false,
-    edit: false,
-    delete: false,
-  },
 };
+
+// ============================================================
+// NORMALIZE PERMISSIONS
+// ============================================================
+
 const normalizePermissions = (permissions = {}) => {
+  const source =
+    permissions &&
+    typeof permissions === "object" &&
+    !Array.isArray(permissions)
+      ? permissions
+      : {};
+
+  const normalizeModule = (moduleKey) => {
+    const modulePermissions = source[moduleKey];
+
+    const validPermissions =
+      modulePermissions &&
+      typeof modulePermissions === "object" &&
+      !Array.isArray(modulePermissions)
+        ? modulePermissions
+        : {};
+
+    return {
+      ...DEFAULT_PERMISSIONS[moduleKey],
+      ...Object.fromEntries(
+        Object.entries(validPermissions).filter(
+          ([key, value]) =>
+            ["view", "add", "edit", "delete"].includes(key) &&
+            typeof value === "boolean"
+        )
+      ),
+    };
+  };
+
   return {
-    factoryCard: {
-      ...DEFAULT_PERMISSIONS.factoryCard,
-      ...(permissions.factoryCard || {}),
-    },
-
-    customer: {
-      ...DEFAULT_PERMISSIONS.customer,
-      ...(permissions.customer || {}),
-    },
-
-    machineOperationLog: {
-      ...DEFAULT_PERMISSIONS.machineOperationLog,
-      ...(permissions.machineOperationLog || {}),
-    },
-
-    ticket: {
-      ...DEFAULT_PERMISSIONS.ticket,
-      ...(permissions.ticket || {}),
-    },
-
-    milledRunSheet: {
-      ...DEFAULT_PERMISSIONS.milledRunSheet,
-      ...(permissions.milledRunSheet || {}),
-    },
+    factoryCard: normalizeModule("factoryCard"),
+    customer: normalizeModule("customer"),
+    product: normalizeModule("product"),
+    machineOperationLog: normalizeModule("machineOperationLog"),
+    ticket: normalizeModule("ticket"),
+    milledRunSheet: normalizeModule("milledRunSheet"),
   };
 };
 
-// =========================================================
+// ============================================================
 // GET ALL USERS
 // GET /api/users
-// =========================================================
+// ============================================================
 
 export const getUsers = async (req, res) => {
   try {
     const users = await User.find({})
       .select("-password")
-      .sort({
-        createdAt: -1,
-      });
+      .sort({ createdAt: -1 });
 
     return res.status(200).json({
       success: true,
@@ -114,17 +125,15 @@ export const getUsers = async (req, res) => {
 
     return res.status(500).json({
       success: false,
-      message:
-        error.message ||
-        "Server error while fetching users.",
+      message: error.message || "Server error while fetching users.",
     });
   }
 };
 
-// =========================================================
+// ============================================================
 // GET SINGLE USER
 // GET /api/users/:id
-// =========================================================
+// ============================================================
 
 export const getUser = async (req, res) => {
   try {
@@ -137,9 +146,7 @@ export const getUser = async (req, res) => {
       });
     }
 
-    const user = await User.findById(id).select(
-      "-password"
-    );
+    const user = await User.findById(id).select("-password");
 
     if (!user) {
       return res.status(404).json({
@@ -157,25 +164,21 @@ export const getUser = async (req, res) => {
 
     return res.status(500).json({
       success: false,
-      message:
-        error.message ||
-        "Server error while fetching user.",
+      message: error.message || "Server error while fetching user.",
     });
   }
 };
 
-// =========================================================
+// ============================================================
 // UPDATE USER
 // PUT /api/users/:id
-// =========================================================
+// ============================================================
 
 export const updateUser = async (req, res) => {
   try {
     const { id } = req.params;
 
-    // -----------------------------------------------------
     // VALIDATE USER ID
-    // -----------------------------------------------------
 
     if (!isValidObjectId(id)) {
       return res.status(400).json({
@@ -184,9 +187,7 @@ export const updateUser = async (req, res) => {
       });
     }
 
-    // -----------------------------------------------------
     // FIND TARGET USER
-    // -----------------------------------------------------
 
     const targetUser = await User.findById(id);
 
@@ -197,42 +198,22 @@ export const updateUser = async (req, res) => {
       });
     }
 
-    // -----------------------------------------------------
     // REQUESTER INFORMATION
-    // -----------------------------------------------------
 
-    const requesterId = String(
-      req.user?._id || ""
-    );
+    const requesterId = String(req.user?._id || "");
+    const targetUserId = String(targetUser._id);
 
-    const targetUserId = String(
-      targetUser._id
-    );
+    const requesterIsAdmin = isAdminUser(req);
+    const requesterIsEmployee = isEmployeeUser(req);
 
-    const requesterIsAdmin =
-      isAdminUser(req);
+    // AUTHORIZATION
 
-    const requesterIsEmployee =
-      isEmployeeUser(req);
-
-    // -----------------------------------------------------
-    // BASIC PERMISSION CHECK
-    // -----------------------------------------------------
-
-    if (
-      !requesterIsAdmin &&
-      requesterId !== targetUserId
-    ) {
+    if (!requesterIsAdmin && requesterId !== targetUserId) {
       return res.status(403).json({
         success: false,
-        message:
-          "You are not authorized to update this user.",
+        message: "You are not authorized to update this user.",
       });
     }
-
-    // -----------------------------------------------------
-    // REQUEST BODY
-    // -----------------------------------------------------
 
     const {
       name,
@@ -243,98 +224,57 @@ export const updateUser = async (req, res) => {
       permissions,
     } = req.body;
 
-    // =====================================================
     // VALIDATE NAME
-    // =====================================================
 
-    if (
-      name !== undefined &&
-      !String(name).trim()
-    ) {
+    if (name !== undefined && !String(name).trim()) {
       return res.status(400).json({
         success: false,
         message: "Name is required.",
       });
     }
 
-    // =====================================================
     // VALIDATE EMAIL
-    // =====================================================
 
-    if (
-      email !== undefined &&
-      !String(email).trim()
-    ) {
+    if (email !== undefined && !String(email).trim()) {
       return res.status(400).json({
         success: false,
         message: "Email is required.",
       });
     }
 
-    // =====================================================
     // EMAIL DUPLICATE CHECK
-    // =====================================================
 
     if (email !== undefined) {
-      const normalizedEmail = String(email)
-        .trim()
-        .toLowerCase();
+      const normalizedEmail = String(email).trim().toLowerCase();
 
-      const existingUser =
-        await User.findOne({
-          email: normalizedEmail,
-          _id: {
-            $ne: targetUser._id,
-          },
-        });
+      const existingUser = await User.findOne({
+        email: normalizedEmail,
+        _id: { $ne: targetUser._id },
+      });
 
       if (existingUser) {
         return res.status(409).json({
           success: false,
-          message:
-            "Email address is already in use.",
+          message: "Email address is already in use.",
         });
       }
 
-      targetUser.email =
-        normalizedEmail;
+      targetUser.email = normalizedEmail;
     }
 
-    // =====================================================
     // NAME
-    // =====================================================
 
     if (name !== undefined) {
-      targetUser.name =
-        String(name).trim();
+      targetUser.name = String(name).trim();
     }
 
-    // =====================================================
     // ADDRESS
-    // =====================================================
 
     if (address !== undefined) {
-      targetUser.address =
-        String(address).trim();
+      targetUser.address = String(address).trim();
     }
 
-    // =====================================================
     // EMPLOYEE RESTRICTIONS
-    // =====================================================
-
-    /*
-      Employees can update:
-
-      - Name
-      - Email
-      - Address
-
-      Employees cannot update:
-
-      - Position
-      - Role
-      - Permissions
-    */
 
     if (requesterIsEmployee) {
       if (position !== undefined) {
@@ -362,193 +302,137 @@ export const updateUser = async (req, res) => {
       }
     }
 
-    // =====================================================
     // ADMIN CAN UPDATE POSITION
-    // =====================================================
 
-    if (
-      requesterIsAdmin &&
-      position !== undefined
-    ) {
+    if (requesterIsAdmin && position !== undefined) {
       if (!String(position).trim()) {
         return res.status(400).json({
           success: false,
-          message:
-            "Position is required.",
+          message: "Position is required.",
         });
       }
 
-      targetUser.position =
-        String(position).trim();
+      targetUser.position = String(position).trim();
     }
 
-    // =====================================================
     // ADMIN CAN UPDATE ROLE
-    // =====================================================
 
-    if (
-      requesterIsAdmin &&
-      role !== undefined
-    ) {
-      const normalizedRole = String(role)
-        .trim()
-        .toLowerCase();
+    if (requesterIsAdmin && role !== undefined) {
+      const normalizedRole = String(role).trim().toLowerCase();
 
-      const allowedRoles = [
-        "admin",
-        "employee",
-      ];
-
-      if (
-        !allowedRoles.includes(
-          normalizedRole
-        )
-      ) {
+      if (!["admin", "employee"].includes(normalizedRole)) {
         return res.status(400).json({
           success: false,
-          message:
-            "Invalid role. Role must be admin or employee.",
+          message: "Invalid role. Role must be admin or employee.",
         });
       }
 
-      targetUser.role =
-        normalizedRole;
+      targetUser.role = normalizedRole;
     }
 
-    // =====================================================
     // ADMIN CAN UPDATE PERMISSIONS
-    // =====================================================
 
-    if (
-      requesterIsAdmin &&
-      permissions !== undefined
-    ) {
+    if (requesterIsAdmin && permissions !== undefined) {
       let parsedPermissions;
-
-      // ---------------------------------------------------
-      // PERMISSIONS FROM FormData ARRIVE AS A STRING
-      // ---------------------------------------------------
 
       try {
         parsedPermissions =
           typeof permissions === "string"
             ? JSON.parse(permissions)
             : permissions;
-      } catch (error) {
+      } catch {
         return res.status(400).json({
           success: false,
-          message:
-            "Invalid permissions data.",
+          message: "Invalid permissions data.",
         });
       }
 
-      // ---------------------------------------------------
-      // SAVE NORMALIZED PERMISSIONS
-      // ---------------------------------------------------
+      if (
+        !parsedPermissions ||
+        typeof parsedPermissions !== "object" ||
+        Array.isArray(parsedPermissions)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid permissions data.",
+        });
+      }
 
-      targetUser.permissions =
-        normalizePermissions(
-          parsedPermissions
-        );
+      const normalizedPermissions =
+        normalizePermissions(parsedPermissions);
+
+      targetUser.set("permissions", normalizedPermissions);
+
+      targetUser.markModified("permissions");
+
+      console.log(
+        "SAVING USER PERMISSIONS:",
+        JSON.stringify(normalizedPermissions, null, 2)
+      );
     }
 
-    // =====================================================
     // PROFILE IMAGE
-    // =====================================================
 
     if (req.file) {
       targetUser.profileImage =
         `/uploads/profiles/${req.file.filename}`;
     }
 
-    // =====================================================
     // SAVE USER
-    // =====================================================
 
     await targetUser.save();
 
-    // =====================================================
     // FETCH UPDATED USER
-    // =====================================================
 
-    const updatedUser =
-      await User.findById(
-        targetUser._id
-      ).select("-password");
+    const updatedUser = await User.findById(targetUser._id)
+      .select("-password")
+      .lean();
 
-    // =====================================================
-    // RESPONSE
-    // =====================================================
+    console.log(
+      "UPDATED USER PERMISSIONS:",
+      JSON.stringify(updatedUser?.permissions, null, 2)
+    );
 
     return res.status(200).json({
       success: true,
-      message:
-        "User updated successfully.",
+      message: "User updated successfully.",
       user: updatedUser,
     });
   } catch (error) {
-    console.error(
-      "UPDATE USER ERROR:",
-      error
-    );
-
-    // -----------------------------------------------------
-    // DUPLICATE EMAIL
-    // -----------------------------------------------------
+    console.error("UPDATE USER ERROR:", error);
 
     if (error.code === 11000) {
       return res.status(409).json({
         success: false,
-        message:
-          "Email address is already in use.",
+        message: "Email address is already in use.",
       });
     }
 
-    // -----------------------------------------------------
-    // MONGOOSE VALIDATION ERROR
-    // -----------------------------------------------------
-
-    if (
-      error.name ===
-      "ValidationError"
-    ) {
-      const validationMessages =
-        Object.values(error.errors)
-          .map(
-            (item) => item.message
-          )
-          .join(", ");
+    if (error.name === "ValidationError") {
+      const validationMessages = Object.values(error.errors)
+        .map((item) => item.message)
+        .join(", ");
 
       return res.status(400).json({
         success: false,
         message:
-          validationMessages ||
-          "Invalid user information.",
+          validationMessages || "Invalid user information.",
       });
     }
 
-    // -----------------------------------------------------
-    // SERVER ERROR
-    // -----------------------------------------------------
-
     return res.status(500).json({
       success: false,
-      message:
-        error.message ||
-        "Server error while updating user.",
+      message: error.message || "Server error while updating user.",
     });
   }
 };
 
-// =========================================================
+// ============================================================
 // DELETE USER
 // DELETE /api/users/:id
-// =========================================================
+// ============================================================
 
-export const deleteUser = async (
-  req,
-  res
-) => {
+export const deleteUser = async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -559,8 +443,7 @@ export const deleteUser = async (
       });
     }
 
-    const user =
-      await User.findById(id);
+    const user = await User.findById(id);
 
     if (!user) {
       return res.status(404).json({
@@ -569,18 +452,10 @@ export const deleteUser = async (
       });
     }
 
-    // -----------------------------------------------------
-    // PREVENT USER FROM DELETING THEMSELVES
-    // -----------------------------------------------------
-
-    if (
-      String(req.user?._id) ===
-      String(user._id)
-    ) {
+    if (String(req.user?._id) === String(user._id)) {
       return res.status(400).json({
         success: false,
-        message:
-          "You cannot delete your own account.",
+        message: "You cannot delete your own account.",
       });
     }
 
@@ -588,33 +463,24 @@ export const deleteUser = async (
 
     return res.status(200).json({
       success: true,
-      message:
-        "User deleted successfully.",
+      message: "User deleted successfully.",
     });
   } catch (error) {
-    console.error(
-      "DELETE USER ERROR:",
-      error
-    );
+    console.error("DELETE USER ERROR:", error);
 
     return res.status(500).json({
       success: false,
-      message:
-        error.message ||
-        "Server error while deleting user.",
+      message: error.message || "Server error while deleting user.",
     });
   }
 };
 
-// =========================================================
+// ============================================================
 // CHANGE OWN PASSWORD
 // PUT /api/users/change-password
-// =========================================================
+// ============================================================
 
-export const changePassword = async (
-  req,
-  res
-) => {
+export const changePassword = async (req, res) => {
   try {
     const {
       currentPassword,
@@ -622,97 +488,66 @@ export const changePassword = async (
       confirmPassword,
     } = req.body;
 
-    // -----------------------------------------------------
-    // VALIDATION
-    // -----------------------------------------------------
-
     if (!currentPassword) {
       return res.status(400).json({
         success: false,
-        message:
-          "Current password is required.",
+        message: "Current password is required.",
       });
     }
 
     if (!newPassword) {
       return res.status(400).json({
         success: false,
-        message:
-          "New password is required.",
+        message: "New password is required.",
       });
     }
 
     if (!confirmPassword) {
       return res.status(400).json({
         success: false,
-        message:
-          "Confirm password is required.",
+        message: "Confirm password is required.",
       });
     }
 
-    if (
-      newPassword !==
-      confirmPassword
-    ) {
+    if (newPassword !== confirmPassword) {
       return res.status(400).json({
         success: false,
-        message:
-          "New password and confirm password do not match.",
+        message: "New password and confirm password do not match.",
       });
     }
 
     if (newPassword.length < 6) {
       return res.status(400).json({
         success: false,
-        message:
-          "New password must be at least 6 characters.",
+        message: "New password must be at least 6 characters.",
       });
     }
 
-    // -----------------------------------------------------
-    // FIND CURRENT USER
-    // -----------------------------------------------------
-
-    const user =
-      await User.findById(
-        req.user._id
-      );
+    const user = await User.findById(req.user._id);
 
     if (!user) {
       return res.status(404).json({
         success: false,
-        message:
-          "User account not found.",
+        message: "User account not found.",
       });
     }
 
-    // -----------------------------------------------------
-    // CHECK CURRENT PASSWORD
-    // -----------------------------------------------------
-
-    const passwordMatches =
-      await bcrypt.compare(
-        currentPassword,
-        user.password
-      );
+    const passwordMatches = await bcrypt.compare(
+      currentPassword,
+      user.password
+    );
 
     if (!passwordMatches) {
       return res.status(400).json({
         success: false,
-        message:
-          "Current password is incorrect.",
+        message: "Current password is incorrect.",
       });
     }
 
-    // -----------------------------------------------------
-    // PREVENT SAME PASSWORD
-    // -----------------------------------------------------
-
-    const samePassword =
-      await bcrypt.compare(
-        newPassword,
-        user.password
-      );
+    const samePassword = await bcrypt.compare(
+      newPassword,
+      user.password
+    );
 
     if (samePassword) {
       return res.status(400).json({
@@ -722,22 +557,7 @@ export const changePassword = async (
       });
     }
 
-    // -----------------------------------------------------
-    // HASH NEW PASSWORD
-    // -----------------------------------------------------
-
-    const hashedPassword =
-      await bcrypt.hash(
-        newPassword,
-        10
-      );
-
-    user.password =
-      hashedPassword;
-
-    // -----------------------------------------------------
-    // MUST CHANGE PASSWORD
-    // -----------------------------------------------------
+    user.password = await bcrypt.hash(newPassword, 10);
 
     if (
       Object.prototype.hasOwnProperty.call(
@@ -745,41 +565,31 @@ export const changePassword = async (
         "mustChangePassword"
       )
     ) {
-      user.mustChangePassword =
-        false;
+      user.mustChangePassword = false;
     }
 
     await user.save();
 
     return res.status(200).json({
       success: true,
-      message:
-        "Password changed successfully.",
+      message: "Password changed successfully.",
     });
   } catch (error) {
-    console.error(
-      "CHANGE PASSWORD ERROR:",
-      error
-    );
+    console.error("CHANGE PASSWORD ERROR:", error);
 
     return res.status(500).json({
       success: false,
-      message:
-        error.message ||
-        "Server error while changing password.",
+      message: error.message || "Server error while changing password.",
     });
   }
 };
 
-// =========================================================
+// ============================================================
 // ADMIN RESET USER PASSWORD
 // POST /api/users/:id/reset-password
-// =========================================================
+// ============================================================
 
-export const resetUserPassword = async (
-  req,
-  res
-) => {
+export const resetUserPassword = async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -790,57 +600,26 @@ export const resetUserPassword = async (
       });
     }
 
-    const user =
-      await User.findById(id);
+    const user = await User.findById(id);
 
     if (!user) {
       return res.status(404).json({
         success: false,
-        message:
-          "User not found.",
+        message: "User not found.",
       });
     }
 
-    // =====================================================
-    // GENERATE TEMPORARY PASSWORD
-    // =====================================================
-
     let temporaryPassword = "";
 
-    while (
-      temporaryPassword.length < 10
-    ) {
-      temporaryPassword =
-        randomBytes(8)
-          .toString("base64")
-          .replace(
-            /[^a-zA-Z0-9]/g,
-            ""
-          );
+    while (temporaryPassword.length < 10) {
+      temporaryPassword = randomBytes(8)
+        .toString("base64")
+        .replace(/[^a-zA-Z0-9]/g, "");
     }
 
-    temporaryPassword =
-      temporaryPassword.substring(
-        0,
-        10
-      );
+    temporaryPassword = temporaryPassword.substring(0, 10);
 
-    // =====================================================
-    // HASH TEMPORARY PASSWORD
-    // =====================================================
-
-    const hashedPassword =
-      await bcrypt.hash(
-        temporaryPassword,
-        10
-      );
-
-    user.password =
-      hashedPassword;
-
-    // =====================================================
-    // FORCE PASSWORD CHANGE
-    // =====================================================
+    user.password = await bcrypt.hash(temporaryPassword, 10);
 
     if (
       Object.prototype.hasOwnProperty.call(
@@ -848,20 +627,14 @@ export const resetUserPassword = async (
         "mustChangePassword"
       )
     ) {
-      user.mustChangePassword =
-        true;
+      user.mustChangePassword = true;
     }
 
     await user.save();
 
-    // =====================================================
-    // RESPONSE
-    // =====================================================
-
     return res.status(200).json({
       success: true,
-      message:
-        "Password reset successfully.",
+      message: "Password reset successfully.",
       temporaryPassword,
       user: {
         _id: user._id,
@@ -871,16 +644,11 @@ export const resetUserPassword = async (
       },
     });
   } catch (error) {
-    console.error(
-      "RESET USER PASSWORD ERROR:",
-      error
-    );
+    console.error("RESET USER PASSWORD ERROR:", error);
 
     return res.status(500).json({
       success: false,
-      message:
-        error.message ||
-        "Server error while resetting password.",
+      message: error.message || "Server error while resetting password.",
     });
   }
 };
